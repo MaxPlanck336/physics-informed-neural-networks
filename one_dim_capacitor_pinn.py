@@ -21,7 +21,7 @@ class FCN(nn.Module):
     
     def __init__(self, N_INPUT: int, N_OUTPUT: int, N_HIDDEN: int, N_LAYERS: int):
         super().__init__()
-        activation = nn.ReLU
+        activation = nn.Tanh
         
         # First layer
         self.fcs = nn.Sequential(
@@ -141,8 +141,8 @@ class CapacitorPINN:
         # Boundary condition loss (far field)
         far_field_y = self.model(self.far_field_points_tensor)
         loss3 = torch.mean(torch.stack([
-            (far_field_y[0] + self.V0)**2,
-            (far_field_y[1] - self.V0)**2
+            (far_field_y[0])**2,
+            (far_field_y[1])**2
         ]))
         
         # PDE loss (Laplace equation: d²V/dx² = 0)
@@ -231,7 +231,7 @@ class CapacitorPINN:
         
     def visualize_results(self, title: str = "PINN Prediction", save_plot: bool = False, filename: str = "pinn_results_1d.png"):
         """
-        Visualize the PINN prediction results
+        Visualize the PINN prediction results including second derivative
         
         Args:
             title: Title for the plot
@@ -241,21 +241,46 @@ class CapacitorPINN:
         if self.model is None:
             raise ValueError("Model not initialized. Call initialize_model() first.")
             
-        # Get predictions
-        with torch.no_grad():
-            x_dense = self.dense_points_tensor.detach().numpy().flatten()
-            x_plate = self.plate_points_tensor.detach().numpy().flatten()
-            y_dense = self.model(self.dense_points_tensor).detach().numpy().flatten()
-            y_plate = self.model(self.plate_points_tensor).detach().numpy().flatten()
+        # Get predictions and compute second derivative
+        x_dense = self.dense_points_tensor.detach().numpy().flatten()
+        x_plate = self.plate_points_tensor.detach().numpy().flatten()
         
-        # Create figure
-        fig = go.Figure()
+        # Enable gradient computation for second derivative
+        self.dense_points_tensor.requires_grad_(True)
+        
+        # Compute potential and its derivatives
+        dense_y = self.model(self.dense_points_tensor)
+        dense_y_x = torch.autograd.grad(
+            dense_y, self.dense_points_tensor, 
+            grad_outputs=torch.ones_like(dense_y), 
+            create_graph=True, retain_graph=True
+        )[0]
+        dense_y_xx = torch.autograd.grad(
+            dense_y_x, self.dense_points_tensor, 
+            grad_outputs=torch.ones_like(dense_y_x), 
+            create_graph=True, retain_graph=True
+        )[0]
+        
+        with torch.no_grad():
+            y_dense = dense_y.detach().numpy().flatten()
+            y_plate = self.model(self.plate_points_tensor).detach().numpy().flatten()
+            y_xx_dense = dense_y_xx.detach().numpy().flatten()
+        
+        # Create figure with subplots
+        from plotly.subplots import make_subplots
+        fig = make_subplots(
+            rows=2, cols=1,
+            subplot_titles=('Potential V(x)', 'Second Derivative d²V/dx²'),
+            vertical_spacing=0.1
+        )
         
         # Sort for proper line plotting
         dense_indices = np.argsort(x_dense)
         x_dense_sorted = x_dense[dense_indices]
         y_dense_sorted = y_dense[dense_indices]
+        y_xx_dense_sorted = y_xx_dense[dense_indices]
         
+        # Plot 1: Potential
         # Dense points prediction (line)
         fig.add_trace(go.Scatter(
             x=x_dense_sorted, 
@@ -263,7 +288,7 @@ class CapacitorPINN:
             mode='lines',
             line=dict(color='blue', width=2),
             name='PINN Prediction'
-        ))
+        ), row=1, col=1)
         
         # Plate points (markers)
         fig.add_trace(go.Scatter(
@@ -272,7 +297,7 @@ class CapacitorPINN:
             mode='markers', 
             marker=dict(color='red', size=10),
             name='Plate Points'
-        ))
+        ), row=1, col=1)
         
         # Add analytical solution for comparison, linear between plates
         x_analytical = np.linspace(self.interval[0], self.interval[1], 200)
@@ -286,14 +311,30 @@ class CapacitorPINN:
             mode='lines',
             line=dict(color='green', width=2, dash='dash'),
             name='Analytical Solution'
-        ))
+        ), row=1, col=1)
         
+        # Plot 2: Second derivative
+        fig.add_trace(go.Scatter(
+            x=x_dense_sorted, 
+            y=y_xx_dense_sorted, 
+            mode='lines',
+            line=dict(color='purple', width=2),
+            name='Second Derivative (PINN)'
+        ), row=2, col=1)
+        
+        # Add horizontal line at y=0 for second derivative (should be close to 0 for Laplace equation)
+        fig.add_hline(y=0, line_dash="dash", line_color="gray", row=2, col=1)
+        
+        # Update layout
         fig.update_layout(
             title=title,
-            xaxis_title='Position',
-            yaxis_title='Voltage',
-            showlegend=True
+            showlegend=True,
+            height=800
         )
+        
+        fig.update_xaxes(title_text='Position', row=2, col=1)
+        fig.update_yaxes(title_text='Voltage', row=1, col=1)
+        fig.update_yaxes(title_text='d²V/dx²', row=2, col=1)
         
         if save_plot:
             fig.write_html(filename)
@@ -336,7 +377,7 @@ def main():
     
     # Train the model
     print("Training PINN...")
-    loss_history = pinn.train(epochs=1000, print_frequency=100)
+    loss_history = pinn.train(epochs=50_000, print_frequency=100)
     
     # Visualize results
     print("Visualizing results...")
