@@ -1,3 +1,6 @@
 .DS_Store
 __pycache__/data_generator.cpython-312.pyc
 .vscode/launch.json
+# anything html, also modified html
+*.html
+*.png
