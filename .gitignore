@@ -4,3 +4,4 @@ __pycache__/data_generator.cpython-312.pyc
 # anything html, also modified html
 *.html
 *.png
+__pycache__/*
