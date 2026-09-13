@@ -1,0 +1,12 @@
+[project]
+name = "physics-informed-neural-networks"
+version = "0.1.0"
+description = "Physics-Informed Neural Networks for capacitor problems"
+requires-python = ">=3.8"
+
+dependencies = [
+    "torch",
+    "numpy",
+    "plotly",
+    "matplotlib",
+]

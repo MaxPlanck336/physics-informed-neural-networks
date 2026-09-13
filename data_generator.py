@@ -16,8 +16,8 @@ class DataGenerator:
         y_train_points = np.random.uniform(self.bbox[2], self.bbox[3], (self.n_train_points, 1))
         self.train_points = np.hstack((x_train_points, y_train_points))
 
-        on_top_plate = (np.abs(self.train_points[:, 1:2] - 0.5) < 1e-2) & (np.abs(self.train_points[:, 0:1]) <= self.l/2 + 1e-2)
-        on_bottom_plate = (np.abs(self.train_points[:, 1:2] - 0.5) < 1e-2) & (np.abs(self.train_points[:, 0:1]) <= self.l/2 + 1e-2) & (self.train_points[:, 1:2] < 0)
+        on_top_plate = (np.abs(self.train_points[:, 1:2] - self.d) < 1e-2) & (np.abs(self.train_points[:, 0:1]) <= self.l/2 + 1e-2)
+        on_bottom_plate = (np.abs(self.train_points[:, 1:2] + self.d) < 1e-2) & (np.abs(self.train_points[:, 0:1]) <= self.l/2 + 1e-2)
         not_on_plates = ~(on_top_plate)
         not_on_bottom_plates = ~(on_bottom_plate)
         not_on_plates = not_on_plates & not_on_bottom_plates

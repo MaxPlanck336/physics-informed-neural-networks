@@ -8,7 +8,7 @@ from data_generator import DataGenerator
 # Define capacitor
 L = 1
 D = 0.5
-V0 = 5
+V0 = 1
 
 # Define points for training
 BBOX = [-3.0, 3.0, 5.0, -5.0] # x_min, x_max, y_min, y_max
@@ -37,7 +37,7 @@ class PINN(nn.Module):
             Number of hidden layers
         """
         super().__init__()
-        activation = nn.ReLU
+        activation = nn.Tanh
         self.input_layer = nn.Sequential(*[
                         nn.Linear(N_INPUT, N_HIDDEN),
                         activation()])
@@ -45,7 +45,9 @@ class PINN(nn.Module):
                         nn.Sequential(*[
                             nn.Linear(N_HIDDEN, N_HIDDEN),
                             activation()]) for _ in range(N_LAYERS-1)])
-        self.output_layer = nn.Linear(N_HIDDEN, N_OUTPUT)
+        self.output_layer = nn.Sequential(*[
+                        nn.Linear(N_HIDDEN, N_OUTPUT),
+                        activation()])
         
     def forward(self, x):
         # Apply symmetry: predict only for top half, then reflect to bottom half with sign flip
@@ -53,6 +55,7 @@ class PINN(nn.Module):
         
         # For points in bottom half (y < 0), reflect to top half
         bottom_mask = x_sym[:, 1] <= 0
+        x_sym = x_sym.clone()  # Create a new tensor to avoid in-place operations
         x_sym[bottom_mask, 1] = -x_sym[bottom_mask, 1]  # Reflect y coordinate
         
         # Forward pass on the symmetric coordinates
@@ -60,10 +63,11 @@ class PINN(nn.Module):
         x_sym = self.hidden_layers(x_sym)
         x_sym = self.output_layer(x_sym)
         
-        # Apply sign flip for bottom half
-        x_sym[bottom_mask] = -x_sym[bottom_mask]
+        # Apply sign flip for bottom half (non-in-place)
+        result = x_sym.clone()
+        result[bottom_mask] = -x_sym[bottom_mask]
         
-        return x_sym
+        return result
 
 
 def compute_loss(model, data_gen, V0):
@@ -101,8 +105,8 @@ def compute_loss(model, data_gen, V0):
     far_field_loss = torch.mean(phi_pred_far_field**2)
 
     # Loss weights
-    w_pde = 0.0
-    w_plate = 3.0
+    w_pde = 1.0
+    w_plate = 100.0
     w_center_line = 3.0
     w_far_field = 2.0
     
@@ -142,7 +146,7 @@ for i in range(EPOCHS):
 from plotly.subplots import make_subplots
 
 x = np.linspace(BBOX[0], BBOX[1], 100)
-y = np.linspace(BBOX[2], BBOX[3], 100)
+y = np.linspace(BBOX[3], BBOX[2], 100)  # Fixed: BBOX[3] to BBOX[2] for proper y-axis
 X, Y = np.meshgrid(x, y)
 coord_tensor = torch.tensor(np.hstack((X.ravel().reshape(-1, 1), Y.ravel().reshape(-1, 1))), dtype=torch.float32, requires_grad=True)
 
@@ -191,7 +195,7 @@ fig.add_trace(go.Scatter(
         size=6,
         symbol='square'
     ),
-    name='Top Plate (+V₀/2)',
+    name=f'Top Plate (+{V0}V)',
     showlegend=True
 ), row=1, col=1)
 
@@ -204,7 +208,7 @@ fig.add_trace(go.Scatter(
         size=6,
         symbol='square'
     ),
-    name='Bottom Plate (-V₀/2)',
+    name=f'Bottom Plate (-{V0}V)',
     showlegend=True
 ), row=1, col=1)
 
